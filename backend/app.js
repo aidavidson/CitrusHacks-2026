@@ -43,6 +43,8 @@ export function createApp({
   const app = express();
   const spotify = createSpotify(config, fetchImpl);
   app.disable("x-powered-by");
+  // Vercel's edge sets X-Forwarded-For; without this every user shares one rate limit.
+  if (config.deployed) app.set("trust proxy", 1);
   app.use((req, res, next) => {
     res.locals.cspNonce = randomBytes(18).toString("base64");
     next();
@@ -87,7 +89,7 @@ export function createApp({
     if (req.get("host") !== new URL(config.origin).host)
       return res
         .status(403)
-        .json({ error: "Use the configured loopback address." });
+        .json({ error: "Use the configured app address." });
     const pageNavigation =
       req.method === "GET" &&
       req.get("sec-fetch-mode") === "navigate" &&
@@ -117,31 +119,31 @@ export function createApp({
     res.cookie(COOKIE, id, {
       httpOnly: true,
       sameSite: "lax",
-      secure: false,
+      secure: config.deployed,
       path: "/",
       maxAge,
     });
   }
-  app.use(["/api", "/auth"], (req, res, next) => {
+  app.use(["/api", "/auth"], async (req, res, next) => {
     const raw = req.headers.cookie
       ?.split(";")
       .map((part) => part.trim())
       .find((part) => part.startsWith(`${COOKIE}=`))
       ?.slice(COOKIE.length + 1);
     req.sessionId = /^[a-zA-Z0-9_-]{43}$/.test(raw || "") ? raw : null;
-    req.session = req.sessionId ? store.getSession(req.sessionId) : null;
-    req.persist = (session = req.session) => {
+    req.session = req.sessionId ? await store.getSession(req.sessionId) : null;
+    req.persist = async (session = req.session) => {
       // A logout in another request must not resurrect the old session.
-      if (store.getSession(req.sessionId))
-        store.putSession(req.sessionId, session);
+      if (await store.getSession(req.sessionId))
+        await store.putSession(req.sessionId, session);
     };
     next();
   });
-  function newSession(req, res, data = {}, age = SESSION_AGE) {
-    if (req.sessionId) store.deleteSession(req.sessionId);
+  async function newSession(req, res, data = {}, age = SESSION_AGE) {
+    if (req.sessionId) await store.deleteSession(req.sessionId);
     req.sessionId = random();
     req.session = { ...data, csrf: random(), expires: Date.now() + age };
-    store.putSession(req.sessionId, req.session);
+    await store.putSession(req.sessionId, req.session);
     setCookie(res, req.sessionId, age);
   }
   function authenticated(req, res, next) {
@@ -170,8 +172,8 @@ export function createApp({
   app.get("/api/health", (req, res) =>
     res.json({ ok: true, spotifyConfigured: Boolean(config.clientId) }),
   );
-  app.get("/api/session", (req, res) => {
-    if (!req.session) newSession(req, res);
+  app.get("/api/session", async (req, res) => {
+    if (!req.session) await newSession(req, res);
     res.json({
       connected: Boolean(req.session.userId && req.session.tokens),
       profile: req.session.profile || null,
@@ -182,16 +184,16 @@ export function createApp({
   app.post(
     "/auth/login",
     rateLimit({ windowMs: 60000, limit: 10, legacyHeaders: false }),
-    (req, res) => {
+    async (req, res) => {
       if (!config.clientId)
         throw new HttpError(
           503,
           "Set SPOTIFY_CLIENT_ID in .env and restart the server.",
         );
-      store.prune();
+      await store.prune();
       const state = random();
       const verifier = random();
-      newSession(
+      await newSession(
         req,
         res,
         { oauth: { state, verifier, expires: Date.now() + 600000 } },
@@ -225,7 +227,7 @@ export function createApp({
       );
     }
     delete req.session.oauth;
-    req.persist();
+    await req.persist();
     if (req.query.error) return res.redirect("/?auth=denied");
     if (typeof req.query.code !== "string" || req.query.code.length > 2048)
       throw new HttpError(400, "Missing authorization code.");
@@ -245,7 +247,7 @@ export function createApp({
     const profile = await response.json();
     if (typeof profile.id !== "string" || !profile.id)
       throw new HttpError(502, "Invalid Spotify profile.");
-    newSession(req, res, {
+    await newSession(req, res, {
       tokens: temporary.tokens,
       userId: profile.id,
       profile: {
@@ -255,9 +257,14 @@ export function createApp({
     });
     res.redirect("/");
   });
-  app.post("/auth/logout", (req, res) => {
-    if (req.sessionId) store.deleteSession(req.sessionId);
-    res.clearCookie(COOKIE, { httpOnly: true, sameSite: "lax", path: "/" });
+  app.post("/auth/logout", async (req, res) => {
+    if (req.sessionId) await store.deleteSession(req.sessionId);
+    res.clearCookie(COOKIE, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: config.deployed,
+      path: "/",
+    });
     res.status(204).end();
   });
   // Exact routes prevent this from becoming an arbitrary Spotify or HTTP proxy.
@@ -289,10 +296,10 @@ export function createApp({
       res.json(await response.json());
     });
   }
-  app.get("/api/listens", authenticated, (req, res) =>
-    res.json({ listens: store.getListens(req.session.userId) }),
+  app.get("/api/listens", authenticated, async (req, res) =>
+    res.json({ listens: await store.getListens(req.session.userId) }),
   );
-  app.post("/api/listens", authenticated, (req, res) => {
+  app.post("/api/listens", authenticated, async (req, res) => {
     const parsed = listenSchema.safeParse(req.body);
     if (!parsed.success) throw new HttpError(400, "Invalid listening event.");
     const event = parsed.data;
@@ -303,7 +310,7 @@ export function createApp({
     )
       ? `switched_${classification === "skipped" ? "before" : "after"}_threshold`
       : event.classificationReason;
-    const listen = store.addListen(req.session.userId, {
+    const listen = await store.addListen(req.session.userId, {
       ...event,
       classificationReason,
       percentPlayed,

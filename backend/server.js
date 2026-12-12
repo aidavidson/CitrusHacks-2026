@@ -5,8 +5,8 @@ import { createServer } from "node:http";
 import { createFrontend } from "./frontend.js";
 
 const config = loadConfig();
-const store = createStore(config.dataDir);
-store.prune();
+const store = createStore(config);
+await store.prune();
 const development = process.argv.includes("--dev");
 const server = createServer();
 const frontend = await createFrontend(server, development);

@@ -11,7 +11,7 @@ import { loadConfig } from "./config.js";
 
 async function fixture(t) {
   const dir = mkdtempSync(path.join(tmpdir(), "sortify-test-"));
-  const store = createStore(dir);
+  const store = createStore({ dataDir: dir });
   const calls = [];
   let account = "alice";
   let expired = false;
@@ -46,7 +46,7 @@ async function fixture(t) {
   config.redirectUri = `${config.origin}/auth/callback`;
   t.after(async () => {
     await new Promise((resolve) => server.close(resolve));
-    store.close();
+    await store.close();
     rmSync(dir, { force: true, recursive: true });
   });
   function client() {
@@ -107,11 +107,11 @@ async function fixture(t) {
     unexpire() {
       expired = false;
     },
-    expireSession(client) {
+    async expireSession(client) {
       const id = client.cookie.split("=")[1];
-      const session = store.getSession(id);
+      const session = await store.getSession(id);
       session.tokens.expiresAt = 0;
-      store.putSession(id, session);
+      await store.putSession(id, session);
     },
     failRefresh() {
       failRefresh = true;
@@ -347,7 +347,7 @@ test("Spotify refresh is serialized, rate limits are forwarded, invalid refresh 
   assert.equal(limited.status, 429);
   assert.equal(limited.headers.get("retry-after"), "42");
   f.failRefresh();
-  f.expireSession(client);
+  await f.expireSession(client);
   assert.equal(
     (await client.request("/api/spotify/me/player/currently-playing")).status,
     401,
@@ -355,32 +355,32 @@ test("Spotify refresh is serialized, rate limits are forwarded, invalid refresh 
   assert.equal((await client.session()).data.connected, false);
 });
 
-test("database survives restart and stores token material encrypted", () => {
+test("database survives restart and stores token material encrypted", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "sortify-store-"));
   let store;
   try {
-    store = createStore(dir);
-    store.putSession("cookie-secret", {
+    store = createStore({ dataDir: dir });
+    await store.putSession("cookie-secret", {
       tokens: { accessToken: "access-secret", refreshToken: "refresh-secret" },
       expires: Date.now() + 60000,
     });
-    store.addListen("alice", {
+    await store.addListen("alice", {
       id: "listen-1",
       timestamp: "2026-10-17T00:00:00.000Z",
       classification: "skipped",
     });
-    store.close();
+    await store.close();
     const bytes = readFileSync(path.join(dir, "sortify.sqlite")).toString();
     assert.doesNotMatch(bytes, /access-secret|refresh-secret|cookie-secret/);
-    store = createStore(dir);
+    store = createStore({ dataDir: dir });
     assert.equal(
-      store.getSession("cookie-secret").tokens.refreshToken,
+      (await store.getSession("cookie-secret")).tokens.refreshToken,
       "refresh-secret",
     );
-    assert.equal(store.getListens("alice").length, 1);
-    assert.equal(store.getListens("bob").length, 0);
+    assert.equal((await store.getListens("alice")).length, 1);
+    assert.equal((await store.getListens("bob")).length, 0);
   } finally {
-    store?.close();
+    await store?.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -390,7 +390,25 @@ test("configuration rejects network exposure and malformed ports", () => {
     { PORT: "NaN" },
     { APP_ORIGIN: "http://0.0.0.0:3000" },
     { APP_ORIGIN: "http://127.0.0.1:3000/private" },
+    { APP_ORIGIN: "https://sortify.example" },
+    {
+      APP_ORIGIN: "https://sortify.example",
+      TURSO_DATABASE_URL: "libsql://db.turso.io",
+    },
+    {
+      APP_ORIGIN: "https://sortify.example",
+      TURSO_DATABASE_URL: "libsql://db.turso.io",
+      TOKEN_KEY: "too-short",
+    },
   ]) {
     assert.throws(() => loadConfig(env));
   }
+  const deployed = loadConfig({
+    APP_ORIGIN: "https://sortify.example",
+    TURSO_DATABASE_URL: "libsql://db.turso.io",
+    TOKEN_KEY: Buffer.alloc(32, 1).toString("base64"),
+  });
+  assert.equal(deployed.deployed, true);
+  assert.equal(deployed.redirectUri, "https://sortify.example/auth/callback");
+  assert.equal(loadConfig({}).deployed, false);
 });

@@ -49,12 +49,12 @@ export function createSpotify(config, fetchImpl = fetch) {
               ...next,
               refreshToken: next.refreshToken || session.tokens.refreshToken,
             };
-            persist(session);
+            await persist(session);
             return session.tokens;
           } catch (error) {
             if (error.status === 401) {
               delete session.tokens;
-              persist(session);
+              await persist(session);
             }
             throw error;
           }

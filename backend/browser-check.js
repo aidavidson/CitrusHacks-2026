@@ -12,7 +12,7 @@ import { createStore } from "./store.js";
 import { loadConfig } from "./config.js";
 
 const dir = mkdtempSync(path.join(tmpdir(), "sortify-browser-"));
-const store = createStore(dir);
+const store = createStore({ dataDir: dir });
 const config = loadConfig({ SPOTIFY_CLIENT_ID: "a".repeat(32) });
 const hostileName = '<img src=x onerror="window.injected=true">';
 const legacyTrackId = "d".repeat(22);
@@ -86,7 +86,7 @@ try {
     viewport: { width: 1440, height: 1000 },
   });
   const id = randomBytes(32).toString("base64url");
-  store.putSession(id, {
+  await store.putSession(id, {
     userId: "browser-user",
     profile: { id: "browser-user", display_name: "Test listener" },
     csrf: "browser-csrf",
@@ -234,7 +234,7 @@ try {
     () => document.getElementById("songs-played-value")?.textContent === "2",
   );
   assert.deepEqual(
-    store.getListens("browser-user").map((event) => event.classification),
+    (await store.getListens("browser-user")).map((event) => event.classification),
     ["skipped", "completed"],
   );
   const storedKeys = await page.evaluate(() => Object.keys(localStorage));
@@ -301,7 +301,7 @@ try {
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.locator("#landing-page:not(.is-hidden)").waitFor();
   assert.equal(await page.locator("#dashboard-page").count(), 0);
-  assert.equal(store.getSession(id), null);
+  assert.equal(await store.getSession(id), null);
   for (const viewport of [
     { width: 1440, height: 1000 },
     { width: 320, height: 640 },
@@ -328,14 +328,14 @@ try {
   );
   await page.getByText("New listener", { exact: true }).waitFor();
   assert.equal(await page.locator("#songs-played-value").textContent(), "0");
-  store.addListen("new-browser-user", {
+  await store.addListen("new-browser-user", {
     id: "legacy-listen",
     trackId: legacyTrackId,
     trackName: "Older track",
     timestamp: new Date().toISOString(),
     classification: "skipped",
   });
-  store.addListen("new-browser-user", {
+  await store.addListen("new-browser-user", {
     id: "archived-listen",
     trackId: archivedTrackId,
     trackName: "Archived track",
@@ -366,6 +366,6 @@ try {
   await browser?.close();
   await frontend.close();
   await new Promise((resolve) => server.close(resolve));
-  store.close();
+  await store.close();
   rmSync(dir, { recursive: true, force: true });
 }

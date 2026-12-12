@@ -2,7 +2,7 @@
 
 Run from the repository root with `npm run dev`, or `npm run build` then `npm start`. See the root README for Spotify setup and security boundaries.
 
-The backend serves the React dashboard and its REST API from one loopback origin. The React source lives in `frontend/`; older DOM scaffolding is under `frontend/legacy/` and is not served. It uses Express 5, Helmet, express-rate-limit, Zod, and Node's built-in SQLite driver (Node 24+).
+The backend serves the React dashboard and its REST API from one loopback origin. The React source lives in `frontend/`; older DOM scaffolding is under `frontend/legacy/` and is not served. It uses Express 5, Helmet, express-rate-limit, Zod, and the libSQL client (a local SQLite file in development, Turso when deployed).
 
 In development, `frontend.js` mounts Vite behind the API routes on the same HTTP server, including React Fast Refresh. In the built mode, only `dist/assets` and the compiled root HTML are served. A per-response CSP nonce is substituted into Vite's HTML; API authentication, CSRF/Origin checks, and database storage are unchanged. Vite's filesystem allowlist excludes backend source and private data.
 
@@ -27,6 +27,6 @@ Listening events accept `id` (UUID), `trackId`, `trackName`, `durationMs`, `prog
 
 For older saved tracks missing artwork, the browser can request a public Spotify oEmbed thumbnail by track ID. The request omits credentials. The authenticated Spotify API proxy and its scopes are unchanged.
 
-The `sessions` table stores encrypted session payloads under hashed cookie IDs. The `listens` table stores account-scoped events under a composite primary key. SQLite uses prepared statements and WAL journaling. The local encryption key and database are created in `.data/` with restricted filesystem permissions. Do not serve that directory or commit it.
+The `sessions` table stores encrypted session payloads under hashed cookie IDs. The `listens` table stores account-scoped events under a composite primary key. Queries are parameterized; the local file uses WAL journaling. Locally, the encryption key and database are created in `.data/` with restricted filesystem permissions. Do not serve that directory or commit it. When deployed, the key comes from `TOKEN_KEY` and data lives in Turso.
 
 `createApp` accepts an injectable Spotify fetch implementation and store for isolated tests. `npm test` uses temporary databases and no Spotify network calls; `npm run test:browser` additionally requires a Playwright browser.

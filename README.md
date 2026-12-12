@@ -18,6 +18,21 @@ The page and health endpoint work without Spotify configuration; connecting requ
 
 For a production-style local run, use `npm run build` followed by `npm start`. Express serves the compiled `dist/` assets without the Vite development server. Rebuild after frontend changes. Existing SQLite data and Spotify callback settings do not need migration.
 
+## Deploy to Vercel
+
+The Express app runs as one Vercel function (`api/index.js`); `vercel.json` builds the frontend, serves `dist/assets` from the CDN, and routes everything else to the function. Vercel's filesystem is not persistent, so the deployed app stores sessions and listens in [Turso](https://turso.tech) (hosted SQLite) instead of `.data/`.
+
+1. Create a Turso database (`turso db create sortify`, or the Turso integration in the Vercel Marketplace) and get its URL and auth token.
+2. Import the repository in Vercel. Leave the framework preset as configured by `vercel.json`.
+3. Set these environment variables for Production:
+   - `SPOTIFY_CLIENT_ID`
+   - `APP_ORIGIN` — the production URL, e.g. `https://sortify.vercel.app` (no trailing slash)
+   - `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`
+   - `TOKEN_KEY` — generate once with `openssl rand -base64 32`. Changing it logs everyone out.
+4. Deploy, then add `https://<your-domain>/auth/callback` as a redirect URI in the Spotify developer dashboard.
+
+Requests are only accepted on the `APP_ORIGIN` host, so preview deployment URLs return 403. While the Spotify app is in development mode, only accounts listed under **User Management** in the Spotify dashboard can log in.
+
 ## What Works
 
 - Server-side Spotify OAuth with PKCE, refresh tokens, and expiring cookie sessions.
