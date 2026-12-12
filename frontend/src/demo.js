@@ -1,39 +1,41 @@
 import { SKIP_THRESHOLD } from "./playback.js";
 
 // Built with `vite --mode demo`: every API call is answered in the browser with
-// fictional data, so the static site needs no backend, Spotify app, or secrets.
+// sample data, so the static site needs no backend, Spotify app, or secrets.
 export const DEMO = import.meta.env.MODE === "demo";
 
 const CONNECTED_KEY = "sortify_demo_connected";
 const PROFILE = { id: "demo-listener", display_name: "Demo Listener" };
 
-// IDs are deliberately not 22-character Spotify IDs, so TrackArtwork never
-// looks up cover art on Spotify.
+// Artwork is stored so TrackArtwork never needs a live Spotify lookup.
 const SONGS = [
-  { id: "demo-paper-lanterns", name: "Paper Lanterns", artist: "The Quiet Arcade", durationMs: 204000 },
-  { id: "demo-glass-harbor", name: "Glass Harbor", artist: "Mira Vale", durationMs: 227000 },
-  { id: "demo-slow-orbit", name: "Slow Orbit", artist: "Neon Tide", durationMs: 178000 },
-  { id: "demo-static-bloom", name: "Static Bloom", artist: "Hollow Pines", durationMs: 192000 },
-  { id: "demo-northbound", name: "Northbound", artist: "June Atlas", durationMs: 205000 },
-  { id: "demo-velvet-signal", name: "Velvet Signal", artist: "The Quiet Arcade", durationMs: 236000 },
-  { id: "demo-cinder-road", name: "Cinder Road", artist: "Ola Brightwater", durationMs: 214000 },
-  { id: "demo-low-tide-radio", name: "Low Tide Radio", artist: "Mira Vale", durationMs: 199000 },
+  { id: "0ac4un19caSCEa6ARXAw6P", name: "youwerestuckinseptember", artist: "Recuérdame", durationMs: 161425, art: "https://image-cdn-ak.spotifycdn.com/image/ab67616d00001e027939fa0bea5706d65e867e5e" },
+  { id: "1zzHEh2LGcOu11NvsC2Ugc", name: "The Carelessness of Love", artist: "Arranged in April", durationMs: 223625, art: "https://image-cdn-ak.spotifycdn.com/image/ab67616d00001e02db1f5077c0652de25696c26a" },
+  { id: "2ShivrKJGM7xr4uXxcmiMc", name: "desire is the root of suffering", artist: "Recuérdame", durationMs: 186781, art: "https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e027939fa0bea5706d65e867e5e" },
+  { id: "7fwv7JlA2Whh6cvbOsf4tW", name: "Knees", artist: "Hot Rod Circuit", durationMs: 177773, art: "https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e02fcef28aa3a2948ed73d2d75c" },
+  { id: "2AwQCMmMebbcOR5PvKotVq", name: "Floral & Fading", artist: "Pierce The Veil", durationMs: 262812, art: "https://image-cdn-ak.spotifycdn.com/image/ab6742d3000052b7609b850dd2fe1c9642c8f7ba" },
+  { id: "7trZFY6J0ZfnZYUg3NIHot", name: "The Divine Zero", artist: "Pierce The Veil", durationMs: 248853, art: "https://image-cdn-ak.spotifycdn.com/image/ab67616d00001e02feef5b9537d7b52555a42f17" },
 ];
 
-// [song index, fraction played], oldest first.
+// [song index, highest observed position in ms, timestamp], oldest first.
 const HISTORY = [
-  [1, 0.12], [0, 0.97], [3, 0.2], [4, 1], [1, 0.31], [2, 1], [5, 0.4], [6, 0.88],
-  [3, 0.08], [7, 1], [1, 0.22], [0, 0.45], [4, 0.92], [5, 1], [3, 0.35], [2, 0.99],
-  [1, 0.18], [6, 1], [5, 0.27], [7, 0.81], [0, 1], [1, 0.9], [3, 0.6],
+  [0, 54060, "2026-10-18T03:39:08.303Z"],
+  [1, 5347, "2026-10-18T03:39:16.574Z"],
+  [2, 119, "2026-10-18T03:39:17.202Z"],
+  [1, 215854, "2026-10-18T03:45:39.772Z"],
+  [2, 58965, "2026-10-18T03:46:47.005Z"],
+  [3, 66816, "2026-10-18T03:48:15.583Z"],
+  [4, 193867, "2026-12-12T05:14:36.044Z"],
+  [5, 212672, "2026-12-12T05:39:32.501Z"],
 ];
 
 // Simulated playback loop: [song index, start ms, ms where the listener moves on].
 const QUEUE = [
-  [1, 40000, 70000],
-  [2, 100000, 178000],
-  [3, 0, 25000],
-  [4, 130000, 205000],
-  [0, 20000, 60000],
+  [3, 40000, 70000],
+  [5, 170000, 248853],
+  [0, 0, 25000],
+  [4, 190000, 262812],
+  [1, 20000, 60000],
 ];
 
 let listens = null;
@@ -74,19 +76,18 @@ function classify(event) {
 }
 
 function seededListens() {
-  const hour = 60 * 60 * 1000;
-  const now = Date.now();
-  return HISTORY.map(([index, fraction], position) => {
+  return HISTORY.map(([index, progressMs, timestamp]) => {
     const song = SONGS[index];
     return classify({
       id: crypto.randomUUID(),
       trackId: song.id,
       trackName: song.name,
       artistName: song.artist,
+      artworkUrl: song.art,
       durationMs: song.durationMs,
-      progressMs: Math.round(song.durationMs * fraction),
+      progressMs,
       classificationReason: "switched_before_threshold",
-      timestamp: new Date(now - (HISTORY.length - position) * 3 * hour).toISOString(),
+      timestamp,
     });
   });
 }
@@ -106,7 +107,7 @@ function currentlyPlaying() {
           name: song.name,
           duration_ms: song.durationMs,
           artists: [{ name: song.artist }],
-          album: { images: [] },
+          album: { images: [{ url: song.art }] },
         },
       };
     }

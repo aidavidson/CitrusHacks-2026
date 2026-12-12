@@ -28,7 +28,7 @@ export function SpotifyConnect({ loading, busy, error, onConnect }) {
             (loading
               ? "Loading your account..."
               : DEMO
-                ? "This demo uses fictional listening data. No Spotify account needed."
+                ? "This demo uses sample listening data. No Spotify account needed."
                 : "Play music in Spotify and keep Sortify open to track your listens.")}
         </p>
       </div>

@@ -20,7 +20,7 @@ For a production-style local run, use `npm run build` followed by `npm start`. E
 
 ## Demo Deployment (`demo` branch)
 
-The `demo` branch deploys only the static frontend. Built with `npm run build:demo`, the dashboard answers every API call in the browser (`frontend/src/demo.js`) with a fictional listener, sample history, and simulated playback, so it needs no Spotify app, database, or environment variables. Preview it locally with `npm run dev:demo`.
+The `demo` branch deploys only the static frontend. Built with `npm run build:demo`, the dashboard answers every API call in the browser (`frontend/src/demo.js`) with a demo listener, a saved sample of real listens (with cover art URLs), and simulated playback, so it needs no Spotify app, database, or environment variables. Preview it locally with `npm run dev:demo`.
 
 `vercel.json` on this branch uses the Vite preset with no rewrites, and `api/` is removed so no functions are deployed. In Vercel, set this branch as the Production Branch (Settings → Git) and leave Environment Variables blank.
 
