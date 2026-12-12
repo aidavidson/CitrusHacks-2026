@@ -16,6 +16,10 @@ const listenSchema = z
     id: z.uuid(),
     trackId: z.string().regex(/^[a-zA-Z0-9]{22}$/),
     trackName: z.string().min(1).max(500),
+    artistName: z.string().min(1).max(500).optional(),
+    artworkUrl: z.string().max(256)
+      .regex(/^https:\/\/(?:i\.scdn\.co|mosaic\.scdn\.co|image-cdn-(?:ak|fa)\.spotifycdn\.com)\/image\/[a-zA-Z0-9_-]+$/)
+      .optional(),
     durationMs: z.number().int().min(1).max(86400000),
     progressMs: z.number().int().min(0).max(86400000),
     classificationReason: z.enum([
@@ -62,8 +66,14 @@ export function createApp({
             "data:",
             "https://i.scdn.co",
             "https://mosaic.scdn.co",
+            "https://image-cdn-ak.spotifycdn.com",
+            "https://image-cdn-fa.spotifycdn.com",
           ],
-          connectSrc: ["'self'", ...(development ? ["ws://127.0.0.1:*"] : [])],
+          connectSrc: [
+            "'self'",
+            "https://open.spotify.com/oembed",
+            ...(development ? ["ws://127.0.0.1:*"] : []),
+          ],
           objectSrc: ["'none'"],
           frameAncestors: ["'none'"],
           baseUri: ["'none'"],

@@ -15,6 +15,10 @@ const dir = mkdtempSync(path.join(tmpdir(), "sortify-browser-"));
 const store = createStore(dir);
 const config = loadConfig({ SPOTIFY_CLIENT_ID: "a".repeat(32) });
 const hostileName = '<img src=x onerror="window.injected=true">';
+const legacyTrackId = "d".repeat(22);
+const archivedTrackId = "e".repeat(22);
+const artworkUrl = "https://image-cdn-ak.spotifycdn.com/image/test_cover";
+const archivedArtworkUrl = "https://image-cdn-fa.spotifycdn.com/image/archived_cover";
 let current = { id: "a".repeat(22), name: hostileName, progress: 54999 };
 let rateLimited = false;
 let playbackCalls = 0;
@@ -30,18 +34,29 @@ const fetchImpl = async (url) => {
       id: "new-browser-user",
       display_name: "New listener",
     });
+  if (url.includes("/me/player/recently-played?")) {
+    return Response.json({
+      items: [{
+        track: {
+          id: legacyTrackId,
+          artists: [{ name: "Recovered artist" }],
+          album: { images: [{ url: artworkUrl }] },
+        },
+      }],
+    });
+  }
   playbackCalls++;
   if (rateLimited)
     return Response.json({}, { status: 429, headers: { "Retry-After": "20" } });
   return Response.json({
-    is_playing: true,
+    is_playing: current.isPlaying ?? true,
     progress_ms: current.progress,
     item: {
       id: current.id,
       name: current.name,
       duration_ms: 100000,
       artists: [{ name: "Test artist" }],
-      album: { images: [] },
+      album: { images: [{ url: artworkUrl }] },
     },
   });
 };
@@ -92,6 +107,27 @@ try {
     },
   ]);
   const page = await context.newPage();
+  let previewLookups = 0;
+  await page.route("https://open.spotify.com/oembed?**", async (route) => {
+    const request = new URL(route.request().url());
+    const trackUrl = request.searchParams.get("url");
+    assert.ok([
+      `https://open.spotify.com/track/${legacyTrackId}`,
+      `https://open.spotify.com/track/${archivedTrackId}`,
+    ].includes(trackUrl));
+    assert.equal(route.request().headers().authorization, undefined);
+    const archived = trackUrl.endsWith(archivedTrackId);
+    if (archived) previewLookups++;
+    await route.fulfill({
+      json: { thumbnail_url: archived ? archivedArtworkUrl : artworkUrl },
+      headers: { "Access-Control-Allow-Origin": "*" },
+    });
+  });
+  for (const coverUrl of [artworkUrl, archivedArtworkUrl]) {
+    await page.route(coverUrl, (route) =>
+      route.fulfill({ path: "frontend/assets/sortify-logo.webp", contentType: "image/webp" }),
+    );
+  }
   const errors = [];
   const cspErrors = [];
   const viteMessages = [];
@@ -122,6 +158,17 @@ try {
     .filter({ hasText: hostileName })
     .waitFor();
   assert.equal(await page.locator("#songs-played-value").textContent(), "0");
+  const nowPlaying = page.getByRole("region", { name: "Now playing", exact: true });
+  await nowPlaying.getByText("How Sortify counts a skip", { exact: true }).click();
+  await nowPlaying.getByText(/Below 55% counts as skipped/).waitFor();
+  await nowPlaying.getByText("How Sortify counts a skip", { exact: true }).click();
+  const progress = page.getByRole("progressbar", { name: "Spotify playback position" });
+  const initialProgress = Number(await progress.getAttribute("aria-valuenow"));
+  const initialCalls = playbackCalls;
+  await page.clock.runFor(2000);
+  assert.ok(Number(await progress.getAttribute("aria-valuenow")) > initialProgress);
+  assert.equal(playbackCalls, initialCalls);
+  assert.match(await nowPlaying.locator("#threshold-notice").textContent(), /Completion threshold/);
   if (development) {
     assert.ok(viteMessages.includes("[vite] connected."));
     assert.ok(await page.locator("script[nonce]").count() > 0);
@@ -159,21 +206,29 @@ try {
   );
   await page.clock.fastForward(5100);
   await failedSave;
+  await page.getByRole("alert").filter({ hasText: "Couldn’t save the last listen" }).waitFor();
   await page.clock.fastForward(5100);
   await page.waitForFunction(
     () => document.getElementById("songs-played-value")?.textContent === "1",
   );
   assert.equal(await page.locator("#songs-skipped-value").textContent(), "1");
-  assert.equal(await page.locator(".artist-name").textContent(), hostileName);
-  assert.equal(await page.locator(".artist-name img").count(), 0);
+  assert.equal(await page.locator(".artist-row .artist-name").textContent(), hostileName);
+  assert.equal(await page.locator(".artist-row .artist-name img").count(), 0);
+  await page.locator(".artist-row").getByText("Test artist").waitFor();
+  await page.waitForFunction(() => document.querySelector(".artist-row img")?.naturalWidth > 0);
+  await page.getByText(/Saved .* as skipped \(54.9% highest observed position\)/).waitFor();
+  await page.getByText("Threshold reached. This listen qualifies as completed.").waitFor();
   assert.equal(await page.evaluate(() => Boolean(window.injected)), false);
 
-  current = { id: "c".repeat(22), name: "Third track", progress: 1000 };
+  current = { id: "c".repeat(22), name: "Third track", progress: 1000, isPlaying: false };
   await page.clock.fastForward(5100);
   await page.waitForFunction(
     () => document.getElementById("songs-played-value")?.textContent === "2",
   );
   assert.equal(await page.locator("#songs-skipped-value").textContent(), "1");
+  await page.clock.runFor(2000);
+  assert.equal(await progress.getAttribute("aria-valuenow"), "1");
+  assert.equal(await nowPlaying.locator("#now-playing-current-time").textContent(), "0:01");
   await page.reload();
   await page.waitForFunction(
     () => document.getElementById("songs-played-value")?.textContent === "2",
@@ -206,12 +261,31 @@ try {
     () => !document.getElementById("rate-limit-warning"),
   );
   assert.equal(playbackCalls, callsBeforeCooldown + 1);
+  await page.getByRole("link", { name: "View all songs" }).click();
+  await page.getByRole("heading", { name: "All songs", exact: true }).waitFor();
+  assert.equal(await page.locator(".dashboard-nav [aria-current=page]").textContent(), "All songs");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "all-songs");
+  assert.equal(await page.locator(".all-songs tbody tr").count(), 2);
+  const completedRow = page.getByRole("row").filter({ hasText: "Second track" });
+  assert.deepEqual(await completedRow.locator("td").allTextContents(), ["1", "0"]);
+  await page.reload();
+  await page.getByRole("link", { name: "Back to dashboard" }).click();
+  await page.getByRole("heading", { name: "Most Skipped Songs" }).waitFor();
+  await page.goBack();
+  await page.getByRole("heading", { name: "All songs", exact: true }).waitFor();
+  await page.setViewportSize({ width: 320, height: 640 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await page.goForward();
+  await page.getByRole("heading", { name: "Listening dashboard" }).waitFor();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "All songs" }).click();
+  await page.getByRole("heading", { name: "All songs", exact: true }).waitFor();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Dashboard" }).click();
+  await page.getByRole("heading", { name: "Listening dashboard" }).waitFor();
   for (const viewport of [
     { width: 1440, height: 1000 },
     { width: 390, height: 844 },
   ]) {
     await page.setViewportSize(viewport);
-    await page.clock.runFor(100);
     assert.equal(
       await page.evaluate(
         () => document.documentElement.scrollWidth > innerWidth,
@@ -228,6 +302,17 @@ try {
   await page.locator("#landing-page:not(.is-hidden)").waitFor();
   assert.equal(await page.locator("#dashboard-page").count(), 0);
   assert.equal(store.getSession(id), null);
+  for (const viewport of [
+    { width: 1440, height: 1000 },
+    { width: 320, height: 640 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const landing = page.locator("#landing-page");
+    const card = await landing.boundingBox();
+    assert.ok(card.height > card.width);
+    assert.ok(card.x >= 0 && card.y >= 0 && card.x + card.width <= viewport.width);
+    await landing.screenshot({ path: path.join(tmpdir(), `sortify-sign-in-${viewport.width}.png`) });
+  }
   await page.route("https://accounts.spotify.com/authorize?**", (route) =>
     route.fulfill({
       contentType: "text/html",
@@ -243,12 +328,39 @@ try {
   );
   await page.getByText("New listener", { exact: true }).waitFor();
   assert.equal(await page.locator("#songs-played-value").textContent(), "0");
+  store.addListen("new-browser-user", {
+    id: "legacy-listen",
+    trackId: legacyTrackId,
+    trackName: "Older track",
+    timestamp: new Date().toISOString(),
+    classification: "skipped",
+  });
+  store.addListen("new-browser-user", {
+    id: "archived-listen",
+    trackId: archivedTrackId,
+    trackName: "Archived track",
+    timestamp: new Date().toISOString(),
+    classification: "skipped",
+  });
+  await page.reload();
+  const oldTrack = page.locator(".artist-row").filter({ hasText: "Older track" });
+  await oldTrack.getByText("Recovered artist").waitFor();
+  await oldTrack.getByRole("img", { name: "Cover art for Older track" }).waitFor();
+  const archivedTrack = page.getByRole("img", { name: "Cover art for Archived track" });
+  await archivedTrack.waitFor();
+  assert.ok(await archivedTrack.evaluate((img) => img.decode().then(() => img.naturalWidth)));
+  await page.getByRole("link", { name: "View all songs" }).click();
+  const oldHistory = page.getByRole("row").filter({ hasText: "Older track" });
+  await oldHistory.getByRole("img", { name: "Cover art for Older track" }).waitFor();
+  await page.getByRole("row").filter({ hasText: "Archived track" })
+    .getByRole("img", { name: "Cover art for Archived track" }).waitFor();
+  assert.equal(previewLookups, 1);
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.locator("#landing-page").waitFor();
   assert.deepEqual(errors, []);
   assert.deepEqual(cspErrors, []);
   console.log(
-    "Browser checks passed: OAuth, persistence, skip threshold, retry, cooldown, safe rendering, account isolation, desktop/mobile.",
+    "Browser checks passed: OAuth, persistence, metadata, skip threshold, retry, cooldown, safe rendering, navigation, account isolation, desktop/mobile.",
   );
 } finally {
   await browser?.close();

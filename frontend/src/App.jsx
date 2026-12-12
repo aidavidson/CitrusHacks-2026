@@ -17,21 +17,14 @@ export default function App() {
   return (
     <>
       <Background />
-      {connected && warning && (
-        <div
-          className="rate-limit-warning"
-          id="rate-limit-warning"
-          role="alert"
-        >
-          {warning}
-        </div>
-      )}
-      <main className="page-shell">
+      <main className={`page-shell${connected ? "" : " landing-shell"}`}>
         {connected ? (
           <Dashboard
             profile={auth.session.profile}
             listens={auth.listens}
-            track={playback.track}
+            recentTracks={auth.recentTracks}
+            playback={playback}
+            warning={warning}
             busy={auth.busy}
             onDisconnect={auth.disconnect}
           />

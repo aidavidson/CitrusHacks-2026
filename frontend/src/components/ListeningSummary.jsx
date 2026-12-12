@@ -1,6 +1,6 @@
 export function ListeningSummary({ listens }) {
   return (
-    <section className="stat-strip dashboard-stat-strip">
+    <section className="stat-strip" aria-label="Listening totals">
       <article>
         <span className="stat-number" id="songs-played-value">
           {listens.length}

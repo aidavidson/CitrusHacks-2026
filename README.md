@@ -25,7 +25,8 @@ For a production-style local run, use `npm run build` followed by `npm start`. E
 - Track switches below 55% of the highest observed playback position count as skips; 55% or more counts as completed.
 - Listening history persists in SQLite, separated by Spotify account, and reloads with the dashboard.
 - Stable listening-event IDs prevent duplicate saves when requests are retried.
-- Song totals, skip totals, and a most-skipped ranking.
+- A listening dashboard with playback and save status, a live progress estimate between polls, a 55% progress marker, and a most-skipped ranking. Skip classification uses the positions reported by Spotify.
+- An All Songs view with listens and skips per song. New listens save available artist names and artwork. Older entries can recover artist names from recently played tracks and cover art from Spotify’s public track previews.
 
 ## Security
 

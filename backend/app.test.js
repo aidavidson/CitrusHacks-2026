@@ -286,9 +286,18 @@ test("listens are validated, classified on the server, deduplicated and isolated
   assert.equal(saved.classificationReason, "switched_before_threshold");
   await save(event);
   const completed = await (
-    await save({ ...event, id: randomUUID(), progressMs: 55000 })
+    await save({
+      ...event,
+      id: randomUUID(),
+      progressMs: 55000,
+      artistName: "Test artist",
+      artworkUrl: "https://i.scdn.co/image/test_cover",
+    })
   ).json();
   assert.equal(completed.classification, "completed");
+  assert.equal(completed.artistName, "Test artist");
+  assert.equal(completed.artworkUrl, "https://i.scdn.co/image/test_cover");
+  assert.equal((await save({ ...event, artworkUrl: "https://example.com/image/cover" })).status, 400);
   assert.equal((await save({ ...event, progressMs: 100001 })).status, 400);
   assert.equal((await save({ ...event, userId: "bob" })).status, 400);
   assert.equal(

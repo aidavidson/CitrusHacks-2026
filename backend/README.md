@@ -23,7 +23,9 @@ In development, `frontend.js` mounts Vite behind the API routes on the same HTTP
 
 All POST requests require `Origin` equal to the configured app origin and an `X-CSRF-Token` obtained from `/api/session`. API responses are not cacheable. The frontend never receives Spotify access or refresh tokens.
 
-Listening events accept `id` (UUID), `trackId`, `trackName`, `durationMs`, `progressMs`, `classificationReason`, and an ISO `timestamp`. Unknown fields are rejected. The server computes the 55% classification and normalizes switch reasons. IDs are unique per Spotify account, so replaying a save returns the previously stored event.
+Listening events accept `id` (UUID), `trackId`, `trackName`, `durationMs`, `progressMs`, `classificationReason`, and an ISO `timestamp`. Clients may also send `artistName` and an `artworkUrl` on an approved Spotify image host. Existing history is compatible without a database migration. Unknown fields are rejected. The server computes the 55% classification and normalizes switch reasons. IDs are unique per Spotify account, so replaying a save returns the previously stored event.
+
+For older saved tracks missing artwork, the browser can request a public Spotify oEmbed thumbnail by track ID. The request omits credentials. The authenticated Spotify API proxy and its scopes are unchanged.
 
 The `sessions` table stores encrypted session payloads under hashed cookie IDs. The `listens` table stores account-scoped events under a composite primary key. SQLite uses prepared statements and WAL journaling. The local encryption key and database are created in `.data/` with restricted filesystem permissions. Do not serve that directory or commit it.
 

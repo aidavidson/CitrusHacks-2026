@@ -8,27 +8,35 @@ import {
 } from "../playback.js";
 
 export function usePlayback({ enabled, csrfToken, onSaved, onError }) {
-  const [track, setTrack] = useState(null);
+  const [sample, setSample] = useState(null);
+  const track = sample?.track;
   const [warning, setWarning] = useState("");
+  const [highestProgress, setHighestProgress] = useState(0);
+  const [checked, setChecked] = useState(false);
+  const [hidden, setHidden] = useState(document.hidden);
+  const [lastSaved, setLastSaved] = useState(null);
 
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
     let previous = null;
+    let pendingSave = null;
     let timer;
     let inFlight = false;
     let nextPollAt = 0;
     let interval = ACTIVE_POLL_MS;
 
-    async function savePrevious(reason) {
-      if (!previous) return;
+    async function savePrevious() {
       const saved = await apiRequest("/api/listens", {
         method: "POST",
         csrfToken,
         signal: controller.signal,
-        body: JSON.stringify(listeningEvent(previous, reason)),
+        body: JSON.stringify(pendingSave),
       });
-      if (!controller.signal.aborted) onSaved(saved);
+      if (!controller.signal.aborted) {
+        onSaved(saved);
+        setLastSaved(saved);
+      }
     }
 
     function schedule() {
@@ -42,6 +50,7 @@ export function usePlayback({ enabled, csrfToken, onSaved, onError }) {
       if (controller.signal.aborted || document.hidden || inFlight) return;
       inFlight = true;
       let delay = interval;
+      let saving = false;
       try {
         const data = await apiRequest(
           "/api/spotify/me/player/currently-playing",
@@ -49,9 +58,23 @@ export function usePlayback({ enabled, csrfToken, onSaved, onError }) {
         );
         if (controller.signal.aborted) return;
         const current = playbackSnapshot(data);
-        if (!data) {
-          await savePrevious("playback_stopped");
+        if (!pendingSave && previous && (!data || (current && previous.id !== current.id))) {
+          pendingSave = listeningEvent(previous, data ? undefined : "playback_stopped");
           previous = null;
+        }
+        setSample(data ? { track: data, receivedAt: performance.now() } : null);
+        setChecked(true);
+        setHighestProgress(
+          current && previous?.id === current.id
+            ? Math.max(previous.progressMs, current.progressMs)
+            : current?.progressMs ?? 0,
+        );
+        if (pendingSave) {
+          saving = true;
+          await savePrevious();
+          pendingSave = null;
+        }
+        if (!data) {
           interval = IDLE_POLL_MS;
         } else if (current) {
           interval = ACTIVE_POLL_MS;
@@ -59,28 +82,34 @@ export function usePlayback({ enabled, csrfToken, onSaved, onError }) {
             previous = {
               ...current,
               listenId: previous.listenId,
+              artistName: current.artistName ?? previous.artistName,
+              artworkUrl: current.artworkUrl ?? previous.artworkUrl,
               progressMs: Math.max(previous.progressMs, current.progressMs),
             };
           } else {
-            // Keep the prior event ID until saving succeeds so retries stay idempotent.
-            await savePrevious();
             previous = current;
           }
         }
         if (controller.signal.aborted) return;
-        setTrack(data);
         setWarning("");
         delay = interval;
       } catch (failure) {
         if (controller.signal.aborted) return;
-        if (failure.status === 429) {
-          delay = failure.retryAfterSeconds * 1000;
+        if (failure.status === 401) {
+          onError(failure);
+        } else if (failure.status === 429) {
+          const seconds = failure.retryAfterSeconds;
+          delay = seconds * 1000;
           setWarning(
-            `Spotify rate limit hit. Retrying in ${failure.retryAfterSeconds} seconds.`,
+            saving
+              ? `Save delayed. Retrying in ${seconds} seconds.`
+              : `Spotify rate limit hit. Retrying in ${seconds} seconds.`,
           );
         } else {
-          setWarning(failure.message);
-          if (failure.status === 401) onError(failure);
+          if (saving) delay = ACTIVE_POLL_MS;
+          setWarning(saving
+            ? "Couldn’t save the last listen. Keep this tab open and Sortify will retry shortly."
+            : "Couldn’t check Spotify playback. Sortify will retry automatically.");
         }
       } finally {
         inFlight = false;
@@ -90,11 +119,16 @@ export function usePlayback({ enabled, csrfToken, onSaved, onError }) {
     }
 
     function visibilityChanged() {
+      setHidden(document.hidden);
       clearTimeout(timer);
       if (!document.hidden) schedule();
     }
-    setTrack(null);
+    setSample(null);
     setWarning("");
+    setHighestProgress(0);
+    setChecked(false);
+    setHidden(document.hidden);
+    setLastSaved(null);
     document.addEventListener("visibilitychange", visibilityChanged);
     poll();
     return () => {
@@ -104,5 +138,19 @@ export function usePlayback({ enabled, csrfToken, onSaved, onError }) {
     };
   }, [enabled, csrfToken, onSaved, onError]);
 
-  return { track: enabled ? track : null, warning: enabled ? warning : "" };
+  const status = !enabled ? "Tracking paused"
+    : hidden ? "Tracking paused while this tab is hidden"
+    : warning ? "Waiting to retry"
+    : !checked ? "Checking Spotify playback"
+    : !track?.item ? "Waiting for Spotify playback"
+    : track.is_playing ? "Tracking playback" : "Spotify playback paused";
+
+  return {
+    track: enabled ? track : null,
+    sample: enabled ? sample : null,
+    warning: enabled ? warning : "",
+    highestProgress,
+    lastSaved: enabled ? lastSaved : null,
+    status,
+  };
 }

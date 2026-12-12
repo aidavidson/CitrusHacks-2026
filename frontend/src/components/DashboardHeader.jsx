@@ -1,15 +1,17 @@
-import logo from "../../book-logo2.png";
+import logo from "../../assets/sortify-logo.webp";
 
 export function DashboardHeader({ profile, busy, onSignOut }) {
   return (
     <header className="dashboard-topbar">
       <img
-        className="logo dashboard-hero-image"
+        className="dashboard-hero-image"
         src={logo}
-        alt="Sortify bookshelf illustration"
+        alt="Sortify logo, a stack of books"
+        width="56"
+        height="56"
       />
       <div className="dashboard-branding">
-        <h2 className="sortify-title">Sortify</h2>
+        <p className="sortify-title">Sortify</p>
         <p className="welcome-title">
           Welcome{" "}
           <span id="welcome-user-name">
@@ -18,7 +20,7 @@ export function DashboardHeader({ profile, busy, onSignOut }) {
         </p>
       </div>
       <button
-        className="primary-button sign-out-button"
+        className="secondary-button sign-out-button"
         id="disconnect-button"
         disabled={busy}
         onClick={onSignOut}

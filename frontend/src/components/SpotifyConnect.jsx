@@ -1,11 +1,14 @@
+import logo from "../../assets/sortify-logo.webp";
+
 export function SpotifyConnect({ loading, busy, error, onConnect }) {
   return (
     <section className="hero-card landing-page" id="landing-page">
-      <div className="hero-copy" >
-        <p className="eyebrow">Personal music dashboard</p>
-        <h1>Clean up Your Playlists.</h1>
+      <div className="hero-copy">
+        <img className="landing-logo" src={logo} alt="Sortify logo, a stack of books" width="96" height="96" />
+        <p className="eyebrow">Sortify</p>
+        <h1>Sort your playlists.</h1>
         <p className="hero-text">
-          find songs you may not want to listen to anymore
+          See which Spotify songs you skip most and decide what to keep.
         </p>
         <div className="hero-actions">
           <button
@@ -21,7 +24,7 @@ export function SpotifyConnect({ loading, busy, error, onConnect }) {
           {error ||
             (loading
               ? "Loading your account..."
-              : "Connect Spotify to load your listening data.")}
+              : "Play music in Spotify and keep Sortify open to track your listens.")}
         </p>
       </div>
     </section>

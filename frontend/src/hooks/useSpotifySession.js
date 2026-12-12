@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest, clearLegacyTokens } from "../api.js";
+import { trackMetadata } from "../playback.js";
 
 export function useSpotifySession() {
   const [session, setSession] = useState(null);
   const [listens, setListens] = useState([]);
+  const [recentTracks, setRecentTracks] = useState(new Map());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -14,6 +16,7 @@ export function useSpotifySession() {
     if (failure.status === 401) {
       setSession(null);
       setListens([]);
+      setRecentTracks(new Map());
     }
   }, []);
 
@@ -43,9 +46,36 @@ export function useSpotifySession() {
         if (!controller.signal.aborted) setLoading(false);
       }
     }
+
     initialize();
     return () => controller.abort();
   }, [reportError]);
+
+  const userId = session?.connected ? session.profile.id : null;
+  const needsMetadata = listens.some((listen) => !listen.artworkUrl || !listen.artistName);
+  useEffect(() => {
+    if (!userId || !needsMetadata) return;
+    const controller = new AbortController();
+    async function loadRecentMetadata() {
+      try {
+        const recent = await apiRequest("/api/spotify/me/player/recently-played", {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        const tracks = new Map();
+        for (const { track } of recent?.items ?? []) {
+          if (track?.id && !tracks.has(track.id)) {
+            tracks.set(track.id, trackMetadata(track));
+          }
+        }
+        setRecentTracks(tracks);
+      } catch {
+        // Artwork is optional. Playback and saved history still work if Spotify is unavailable.
+      }
+    }
+    loadRecentMetadata();
+    return () => controller.abort();
+  }, [userId, needsMetadata]);
 
   const addListen = useCallback((saved) => {
     setListens((existing) =>
@@ -82,6 +112,7 @@ export function useSpotifySession() {
       });
       setSession(null);
       setListens([]);
+      setRecentTracks(new Map());
     } catch (failure) {
       reportError(failure);
     } finally {
@@ -92,6 +123,7 @@ export function useSpotifySession() {
   return {
     session,
     listens,
+    recentTracks,
     loading,
     busy,
     error,
