@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { DEMO } from "../demo.js";
 import { trackMetadata } from "../playback.js";
 import { AllSongs } from "./AllSongs.jsx";
 import { DashboardHeader } from "./DashboardHeader.jsx";
@@ -75,6 +76,7 @@ export function Dashboard({ profile, listens, recentTracks, playback, warning, b
         {showAll ? "All songs" : "Listening Dashboard"}
       </h1>
       <div className="tracking-status">
+        {DEMO && <p className="save-status">Demo mode: fictional songs and simulated playback. Nothing is sent to Spotify.</p>}
         <p role="status"><span aria-hidden="true">●</span> {playback.status}</p>
         <p role="status" className="save-status">
           {lastSaved && <><span aria-hidden="true">✓ </span>Saved “{lastSaved.trackName}” as {savedLabel} ({savedPercent}% highest observed position).</>}

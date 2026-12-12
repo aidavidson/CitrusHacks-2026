@@ -1,3 +1,5 @@
+import { DEMO, demoRequest } from "./demo.js";
+
 export class ApiError extends Error {
   constructor(message, status, retryAfterSeconds) {
     super(message);
@@ -7,6 +9,7 @@ export class ApiError extends Error {
 }
 
 export async function apiRequest(path, { csrfToken, ...init } = {}) {
+  if (DEMO) return demoRequest(path, init);
   const headers = new Headers(init.headers);
   if (init.method && !["GET", "HEAD"].includes(init.method)) {
     headers.set("X-CSRF-Token", csrfToken || "");

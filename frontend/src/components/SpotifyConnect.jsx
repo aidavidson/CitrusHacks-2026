@@ -1,4 +1,5 @@
 import logo from "../../assets/sortify-logo.webp";
+import { DEMO } from "../demo.js";
 
 export function SpotifyConnect({ loading, busy, error, onConnect }) {
   return (
@@ -17,14 +18,18 @@ export function SpotifyConnect({ loading, busy, error, onConnect }) {
             disabled={loading || busy}
             onClick={onConnect}
           >
-            {busy ? "Connecting..." : "Connect Your Spotify"}
+            {DEMO
+              ? busy ? "Opening demo..." : "Try the Demo"
+              : busy ? "Connecting..." : "Connect Your Spotify"}
           </button>
         </div>
         <p className="auth-status" id="auth-status" role="status">
           {error ||
             (loading
               ? "Loading your account..."
-              : "Play music in Spotify and keep Sortify open to track your listens.")}
+              : DEMO
+                ? "This demo uses fictional listening data. No Spotify account needed."
+                : "Play music in Spotify and keep Sortify open to track your listens.")}
         </p>
       </div>
     </section>

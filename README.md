@@ -18,7 +18,13 @@ The page and health endpoint work without Spotify configuration; connecting requ
 
 For a production-style local run, use `npm run build` followed by `npm start`. Express serves the compiled `dist/` assets without the Vite development server. Rebuild after frontend changes. Existing SQLite data and Spotify callback settings do not need migration.
 
-## Deploy to Vercel
+## Demo Deployment (`demo` branch)
+
+The `demo` branch deploys only the static frontend. Built with `npm run build:demo`, the dashboard answers every API call in the browser (`frontend/src/demo.js`) with a fictional listener, sample history, and simulated playback, so it needs no Spotify app, database, or environment variables. Preview it locally with `npm run dev:demo`.
+
+`vercel.json` on this branch uses the Vite preset with no rewrites, and `api/` is removed so no functions are deployed. In Vercel, set this branch as the Production Branch (Settings → Git) and leave Environment Variables blank.
+
+## Deploy the Full App to Vercel (`main` branch)
 
 The Express app runs as one Vercel function (`api/index.js`); `vercel.json` builds the frontend, serves `dist/assets` from the CDN, and routes everything else to the function. Vercel's filesystem is not persistent, so the deployed app stores sessions and listens in [Turso](https://turso.tech) (hosted SQLite) instead of `.data/`.
 

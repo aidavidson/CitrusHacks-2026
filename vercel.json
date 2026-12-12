@@ -1,10 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": null,
-  "buildCommand": "npm run build && rm -rf public && mkdir public && cp -R dist/assets public/assets",
-  "outputDirectory": "public",
-  "functions": {
-    "api/index.js": { "includeFiles": "dist/index.html" }
-  },
-  "rewrites": [{ "source": "/(.*)", "destination": "/api" }]
+  "framework": "vite",
+  "buildCommand": "npm run build:demo",
+  "outputDirectory": "dist"
 }
